@@ -64,7 +64,8 @@ def calculate(
         provider.stock_prices,
         provider.index_prices,
     )
-    details.insert(5, "股票名称", details["股票代码"].map(provider.stock_name))
+    stock_names = details["股票代码"].map(provider.stock_name, na_action="ignore")
+    details.insert(5, "股票名称", stock_names.fillna("空仓"))
     return result, details, benchmarks
 
 
@@ -139,7 +140,7 @@ with st.container(border=True):
     if action_b.button("新增任意调仓日", use_container_width=True):
         add_row(base_date.strftime("%Y-%m-%d"))
         st.rerun()
-    action_c.caption("股票代码或股票名称均可用逗号、空格或换行分隔；每个月数量不限。")
+    action_c.caption("空仓时保留调仓日，金股留空。股票代码或名称可用逗号、空格或换行分隔。")
 
     for index, row in enumerate(st.session_state.rows):
         row_id = row["id"]
@@ -149,10 +150,12 @@ with st.container(border=True):
             date_column.text_input("调仓日（跟随基准日）", value=row["date"], disabled=True)
         else:
             row["date"] = date_column.text_input("调仓日", value=row["date"], key=f"row_date_{row_id}")
+        ticker_key = f"row_tickers_{row_id}"
+        if ticker_key not in st.session_state:
+            st.session_state[ticker_key] = row["tickers"]
         row["tickers"] = tickers_column.text_area(
             "金股代码",
-            value=row["tickers"],
-            key=f"row_tickers_{row_id}",
+            key=ticker_key,
             height=68,
             placeholder="例如：000001, 海光信息, 920002",
         )
@@ -205,11 +208,11 @@ if result is not None:
     st.dataframe(monthly_comparison(result).style.format("{:+.2%}"), use_container_width=True)
 
     st.subheader("金股逐月贡献明细")
-    st.caption("用于复核手工结果：当期组合收益率为该月所有金股区间收益率的等权平均值，再与历史月份链式相乘。")
+    st.caption("持仓期间按金股等权计算收益。空仓区间收益率为 0%，累计收益率延续上一期。")
     details = st.session_state.details.copy()
-    details["调仓日"] = details["调仓日"].dt.strftime("%Y-%m-%d")
-    for column in ("实际期初交易日", "区间截止日", "实际期末交易日"):
-        details[column] = details[column].dt.strftime("%Y-%m-%d")
+    if not details.empty:
+        for column in ("调仓日", "实际期初交易日", "区间截止日", "实际期末交易日"):
+            details[column] = details[column].dt.strftime("%Y-%m-%d")
     st.dataframe(
         details.style.format(
             {
@@ -218,7 +221,8 @@ if result is not None:
                 "个股区间收益率": "{:+.2%}",
                 "当期等权组合收益率": "{:+.2%}",
                 "期末累计收益率": "{:+.2%}",
-            }
+            },
+            na_rep="—",
         ),
         use_container_width=True,
     )
