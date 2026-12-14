@@ -75,6 +75,10 @@ def render_png(result: pd.DataFrame) -> bytes:
             for index in range(len(x_values) - 1):
                 x0, y0 = x_values[index], y_values[index]
                 x1, y1 = x_values[index + 1], y_values[index + 1]
+                if y0 == y1:
+                    vertices.append((x1, y1))
+                    codes.append(Path.LINETO)
+                    continue
                 previous_y = y_values[index - 1] if index > 0 else y0
                 next_y = y_values[index + 2] if index + 2 < len(y_values) else y1
                 vertices.extend(
