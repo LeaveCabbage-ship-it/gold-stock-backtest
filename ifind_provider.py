@@ -29,10 +29,7 @@ INDEX_CATALOG.update(
 
 def split_stock_entries(text: str) -> tuple[str, ...]:
     values = re.split(r"[,，;；\s]+", text.strip())
-    entries = tuple(dict.fromkeys(value.strip() for value in values if value.strip()))
-    if not entries:
-        raise ValueError("每个调仓日请至少输入一只金股。")
-    return entries
+    return tuple(dict.fromkeys(value for value in values if value))
 
 
 class IfindPriceProvider:
