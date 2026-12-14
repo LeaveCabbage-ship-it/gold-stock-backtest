@@ -35,10 +35,7 @@ def normalize_ticker(value: str) -> str:
 def parse_tickers(text: str) -> tuple[str, ...]:
     raw_values = text.replace("，", ",").replace("；", ",").replace(";", ",")
     raw_values = raw_values.replace("\n", ",").replace("\t", ",").replace(" ", ",")
-    tickers = tuple(dict.fromkeys(normalize_ticker(value) for value in raw_values.split(",") if value.strip()))
-    if not tickers:
-        raise ValueError("每个调仓日请至少输入一只金股。")
-    return tickers
+    return tuple(dict.fromkeys(normalize_ticker(value) for value in raw_values.split(",") if value.strip()))
 
 
 def build_rebalances(rows: Iterable[tuple[str | date | pd.Timestamp, Iterable[str]]]) -> list[Rebalance]:
@@ -48,8 +45,6 @@ def build_rebalances(rows: Iterable[tuple[str | date | pd.Timestamp, Iterable[st
     ]
     if not rebalances:
         raise ValueError("请至少添加一个调仓日。")
-    if any(not item.tickers for item in rebalances):
-        raise ValueError("每个调仓日请至少输入一只金股。")
     rebalances.sort(key=lambda item: item.effective_date)
     if len({item.effective_date for item in rebalances}) != len(rebalances):
         raise ValueError("调仓日不能重复。")
@@ -122,7 +117,7 @@ def calculate_backtest_with_details(
         evaluation_dates = list(
             dict.fromkeys(trading_date_on_or_before(prices, target, name) for target in month_end_targets(base_date, cutoff))
         )
-    targets = sorted(set(evaluation_dates) | {item.effective_date for item in active_rebalances})
+    targets = sorted(set(evaluation_dates) | {item.effective_date for item in active_rebalances} | {cutoff})
     portfolio_value = 1.0
     portfolio_at_dates: dict[pd.Timestamp, float] = {base_date: portfolio_value}
     if evaluation_dates:
@@ -133,6 +128,20 @@ def calculate_backtest_with_details(
         interval_end = cutoff if index + 1 == len(active_rebalances) else active_rebalances[index + 1].effective_date
         interval_targets = [target for target in targets if rebalance.effective_date < target <= interval_end]
         if not interval_targets:
+            continue
+        if not rebalance.tickers:
+            for target in interval_targets:
+                portfolio_at_dates[target] = portfolio_value
+            details.append(
+                {
+                    "调仓日": rebalance.effective_date,
+                    "实际期初交易日": pd.NaT,
+                    "区间截止日": interval_end,
+                    "实际期末交易日": pd.NaT,
+                    "当期等权组合收益率": 0.0,
+                    "期末累计收益率": portfolio_value - 1.0,
+                }
+            )
             continue
         for ticker in rebalance.tickers:
             if ticker not in stock_cache:
@@ -166,7 +175,14 @@ def calculate_backtest_with_details(
         prices = benchmark_prices[benchmark.name]
         base_price = price_on_or_before(prices, base_date, benchmark.name)
         result[benchmark.name] = [price_on_or_before(prices, target, benchmark.name) / base_price - 1.0 for target in evaluation_dates]
-    return result, pd.DataFrame(details)
+    detail_frame = pd.DataFrame(
+        details,
+        columns=[
+            "调仓日", "实际期初交易日", "区间截止日", "实际期末交易日", "股票代码",
+            "期初收盘价", "期末收盘价", "个股区间收益率", "当期等权组合收益率", "期末累计收益率",
+        ],
+    )
+    return result, detail_frame
 
 
 def export_excel(
